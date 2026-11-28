@@ -159,20 +159,8 @@ class MainActivity : ComponentActivity() {
                     Prefs.serialDaysLeft = result.daysLeft
                     AppState.update { it.copy(serialDaysLeft = result.daysLeft) }
                 }
-                is SerialCheck.Result.Locked -> {
-                    AppState.log("serial: ${result.reason}, unlock cleared")
-                    Prefs.hyperUnlocked = false
-                    Prefs.quantumUnlocked = false
-                    Prefs.serialHash = ""
-                    Prefs.serialDaysLeft = -1
-                    AppState.update { it.copy(serialDaysLeft = -1) }
-                    withContext(Dispatchers.Main) {
-                        serialNotice.value =
-                            if (result.reason == "expired") Texts.serialExpired
-                            else Texts.serialRevoked
-                        serialForHyper.value = AppState.state.coreId == "firefox"
-                        serialDialogOpen.value = true
-                    }
+                is SerialCheck.Result.Locked -> withContext(Dispatchers.Main) {
+                    handleLockedSerial(result.reason, AppState.state.coreId)
                 }
                 SerialCheck.Result.Unknown -> Unit
             }
@@ -354,7 +342,9 @@ class MainActivity : ComponentActivity() {
         }
         // Already unlocked: the panel check runs at most once a day — on
         // the first connect after midnight — so it never slows connects
-        // down. Every other connect today goes straight through.
+        // down. Every other connect today goes straight through, then
+        // re-checks in the background (see checkSerialAfterConnect): a
+        // serial cut mid-day must bite on the next connect, not tomorrow.
         val hash = Prefs.serialHash
         if (hash.isEmpty()) {
             startSession(coreId)
@@ -362,6 +352,7 @@ class MainActivity : ComponentActivity() {
         }
         if (Prefs.serialCheckDay == todayDay()) {
             startSession(coreId)
+            checkSerialAfterConnect()
             return
         }
         lifecycleScope.launch(Dispatchers.IO) {
@@ -374,17 +365,7 @@ class MainActivity : ComponentActivity() {
                     withContext(Dispatchers.Main) { startSession(coreId) }
                 }
                 is SerialCheck.Result.Locked -> {
-                    AppState.log("serial: ${result.reason}, unlock cleared")
-                    Prefs.hyperUnlocked = false
-                    Prefs.quantumUnlocked = false
-                    Prefs.serialHash = ""
-                    withContext(Dispatchers.Main) {
-                        serialNotice.value =
-                            if (result.reason == "expired") Texts.serialExpired
-                            else Texts.serialRevoked
-                        serialForHyper.value = coreId == "firefox"
-                        serialDialogOpen.value = true
-                    }
+                    withContext(Dispatchers.Main) { handleLockedSerial(result.reason, coreId) }
                 }
                 SerialCheck.Result.Unknown -> {
                     // No verdict today (offline / rate-limited / unknown):
@@ -393,6 +374,46 @@ class MainActivity : ComponentActivity() {
                     Prefs.serialCheckDay = todayDay()
                     withContext(Dispatchers.Main) { startSession(coreId) }
                 }
+            }
+        }
+    }
+
+    /** A Locked verdict (expired/revoked): clear the unlock, tear down
+     *  any running tunnel, and ask for a new serial. Must run on Main.
+     *  stopSession() is a no-op when nothing is running. */
+    private fun handleLockedSerial(reason: String, coreId: String) {
+        AppState.log("serial: $reason, unlock cleared")
+        Prefs.hyperUnlocked = false
+        Prefs.quantumUnlocked = false
+        Prefs.serialHash = ""
+        Prefs.serialDaysLeft = -1
+        AppState.update { it.copy(serialDaysLeft = -1) }
+        stopSession()
+        serialNotice.value =
+            if (reason == "expired") Texts.serialExpired
+            else Texts.serialRevoked
+        serialForHyper.value = coreId == "firefox"
+        serialDialogOpen.value = true
+    }
+
+    /** Re-check after a connect that skipped the once-a-day gate. The
+     *  connect itself is never delayed; if the panel now says Locked
+     *  (e.g. the serial was cut mid-day), the tunnel is torn down and
+     *  a new serial is asked for. Active refreshes the days number too. */
+    private fun checkSerialAfterConnect() {
+        val hash = Prefs.serialHash
+        if (hash.isEmpty()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            when (val result = SerialCheck.check(hash)) {
+                is SerialCheck.Result.Active -> {
+                    Prefs.serialCheckDay = todayDay()
+                    Prefs.serialDaysLeft = result.daysLeft
+                    AppState.update { it.copy(serialDaysLeft = result.daysLeft) }
+                }
+                is SerialCheck.Result.Locked -> withContext(Dispatchers.Main) {
+                    handleLockedSerial(result.reason, AppState.state.coreId)
+                }
+                SerialCheck.Result.Unknown -> Unit
             }
         }
     }
