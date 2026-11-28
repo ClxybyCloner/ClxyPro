@@ -11,8 +11,8 @@ android {
         applicationId = "com.clxypro.vpn"
         minSdk = 26
         targetSdk = 35
-        versionCode = 64
-        versionName = "1.5.42"
+        versionCode = 65
+        versionName = "1.5.43"
     }
 
     // A fixed key kept in the repo. Every build, local or CI, signs with the

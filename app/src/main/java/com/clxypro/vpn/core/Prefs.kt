@@ -97,23 +97,30 @@ object Prefs {
             prefs().edit().putBoolean(KEY_SHARE_LAN, value).apply()
         }
 
-    /** Serial unlock, shared by Hyper and Quantum — one serial, one unlock,
-     *  asked once, on first connect. The stored key keeps its old name so
-     *  devices already unlocked stay unlocked. */
+    /** Serial unlock for Quantum. One serial entry unlocks BOTH engines
+     *  (see serialUnlocked below) — the two flags are kept so a device
+     *  unlocked on either side stays unlocked; the stored key keeps its
+     *  old name for the same reason. */
     var quantumUnlocked: Boolean
         get() = prefs().getBoolean("quantum_unlocked", false)
         set(value) {
             prefs().edit().putBoolean("quantum_unlocked", value).apply()
         }
 
-    /** Hyper unlocked by a valid serial; asked once, on Hyper's first
-     *  connect. Same serials as Quantum, but a separate flag — a Quantum
-     *  unlock does not unlock Hyper. */
+    /** Serial unlock for Hyper; same serials as Quantum, and entering
+     *  the serial once unlocks both — a Quantum unlock also unlocks
+     *  Hyper, and vice versa. */
     var hyperUnlocked: Boolean
         get() = prefs().getBoolean("hyper_unlocked", false)
         set(value) {
             prefs().edit().putBoolean("hyper_unlocked", value).apply()
         }
+
+    /** True when the serial was entered once, on either engine — that
+     *  one entry covers Hyper and Quantum, so the other engine never
+     *  asks for a serial again. */
+    val serialUnlocked: Boolean
+        get() = quantumUnlocked || hyperUnlocked
 
     /** SHA-256 hex of the activated serial (dashes stripped, uppercased).
      *  Kept so the once-a-day check can ask the owner's panel whether

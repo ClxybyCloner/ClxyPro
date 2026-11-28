@@ -248,8 +248,12 @@ class MainActivity : ComponentActivity() {
                                         android.provider.Settings.Secure.ANDROID_ID,
                                     ) ?: "",
                                     onValid = { code ->
-                                        if (serialForHyper.value) Prefs.hyperUnlocked = true
-                                        else Prefs.quantumUnlocked = true
+                                        // One entry unlocks BOTH engines —
+                                        // Hyper and Quantum take the same
+                                        // serial, and the other engine must
+                                        // never ask for it again.
+                                        Prefs.hyperUnlocked = true
+                                        Prefs.quantumUnlocked = true
                                         // Only the hash is kept — the serial itself is never stored.
                                         Prefs.serialHash = QuantumSerial.hashOf(code)
                                     },
@@ -323,20 +327,14 @@ class MainActivity : ComponentActivity() {
             webSignIn.launch(Intent(this, SignInActivity::class.java))
             return
         }
-        // Each engine asks for the serial once, on its own first connect.
-        // Both take the same serials, but a Quantum unlock does not unlock
-        // Hyper (and vice versa) — so Hyper always asks, even on a device
-        // that already unlocked Quantum.
-        // A device unlocked before v1.5.35 has no stored serial hash, so
-        // it asks once more, on its next connect, to capture it — after
-        // that, the online check below takes over.
-        if (coreId == "firefox" && (!Prefs.hyperUnlocked || Prefs.serialHash.isEmpty())) {
-            serialForHyper.value = true
-            serialDialogOpen.value = true
-            return
-        }
-        if (coreId == "aether" && (!Prefs.quantumUnlocked || Prefs.serialHash.isEmpty())) {
-            serialForHyper.value = false
+        // One serial entry unlocks BOTH engines: entering it once, on
+        // either engine, covers Hyper and Quantum — the other engine
+        // never asks for a serial again. A device unlocked before
+        // v1.5.35 has no stored serial hash, so it asks once more, on
+        // its next connect, to capture it — after that, the online
+        // check below takes over.
+        if (!Prefs.serialUnlocked || Prefs.serialHash.isEmpty()) {
+            serialForHyper.value = coreId == "firefox"
             serialDialogOpen.value = true
             return
         }
