@@ -72,6 +72,9 @@ fun QuantumSerialDialog(
     /** Stable per-device id (ANDROID_ID), sent to the panel at activation
      *  so it can count distinct devices against the serial's max uses. */
     deviceId: String = "",
+    /** Human-readable device model (e.g. "Samsung SM-S918B"), sent with
+     *  the id so the panel can show which device a serial is used on. */
+    deviceModel: String = "",
 ) {
     var code by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
@@ -91,7 +94,7 @@ fun QuantumSerialDialog(
         invalid = false
         limitReached = false
         scope.launch(Dispatchers.IO) {
-            val result = SerialCheck.activate(submitted, deviceId)
+            val result = SerialCheck.activate(submitted, deviceId, deviceModel)
             withContext(Dispatchers.Main) {
                 checking = false
                 when (result) {

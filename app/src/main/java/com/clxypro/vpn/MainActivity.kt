@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
         // the day was checked, or the home pill has nothing to show.
         if (Prefs.serialCheckDay == todayDay() && Prefs.serialDaysLeft >= 0) return
         lifecycleScope.launch(Dispatchers.IO) {
-            when (val result = SerialCheck.check(hash)) {
+            when (val result = SerialCheck.check(hash, deviceId(), deviceModel())) {
                 is SerialCheck.Result.Active -> {
                     Prefs.serialCheckDay = todayDay()
                     Prefs.serialDaysLeft = result.daysLeft
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
         val hash = Prefs.serialHash
         if (hash.isEmpty()) return
         lifecycleScope.launch(Dispatchers.IO) {
-            when (val result = SerialCheck.check(hash)) {
+            when (val result = SerialCheck.check(hash, deviceId(), deviceModel())) {
                 is SerialCheck.Result.Active -> {
                     AppState.log("serial: manual refresh, ${result.daysLeft} days left")
                     Prefs.serialCheckDay = todayDay()
@@ -243,10 +243,8 @@ class MainActivity : ComponentActivity() {
                                         serialDialogOpen.value = false
                                         serialNotice.value = null
                                     },
-                                    deviceId = android.provider.Settings.Secure.getString(
-                                        contentResolver,
-                                        android.provider.Settings.Secure.ANDROID_ID,
-                                    ) ?: "",
+                                    deviceId = deviceId(),
+                                    deviceModel = deviceModel(),
                                     onValid = { code ->
                                         // One entry unlocks BOTH engines —
                                         // Hyper and Quantum take the same
@@ -354,7 +352,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch(Dispatchers.IO) {
-            when (val result = SerialCheck.check(hash)) {
+            when (val result = SerialCheck.check(hash, deviceId(), deviceModel())) {
                 is SerialCheck.Result.Active -> {
                     AppState.log("serial: active, ${result.daysLeft} days left")
                     Prefs.serialCheckDay = todayDay()
@@ -402,7 +400,7 @@ class MainActivity : ComponentActivity() {
         val hash = Prefs.serialHash
         if (hash.isEmpty()) return
         lifecycleScope.launch(Dispatchers.IO) {
-            when (val result = SerialCheck.check(hash)) {
+            when (val result = SerialCheck.check(hash, deviceId(), deviceModel())) {
                 is SerialCheck.Result.Active -> {
                     Prefs.serialCheckDay = todayDay()
                     Prefs.serialDaysLeft = result.daysLeft
@@ -415,6 +413,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** Stable per-device id (ANDROID_ID) + human-readable model, sent to
+     *  the panel with every serial check/activation so the owner can see
+     *  WHICH device uses a serial. */
+    private fun deviceId(): String =
+        android.provider.Settings.Secure.getString(
+            contentResolver,
+            android.provider.Settings.Secure.ANDROID_ID,
+        ) ?: ""
+
+    private fun deviceModel(): String = SerialCheck.deviceModel()
 
     /** Local calendar day, for the once-a-day serial check. */
     private fun todayDay(): Long {

@@ -14,7 +14,11 @@ import org.json.JSONObject
  * that day goes straight through, so the check never slows the app down.
  *
  * Only the SHA-256 hash of the serial leaves the device, as the `hash`
- * query param; the serial itself is never sent or stored.
+ * query param; the serial itself is never sent or stored. The device id
+ * (ANDROID_ID) and human-readable model (e.g. "Samsung SM-S918B") travel
+ * with every check and activation, so the panel can show the owner WHICH
+ * device uses a serial — the model is what makes a shared serial
+ * identifiable; the id alone is an opaque string.
  *
  * Grace, by design: no verdict — network down, timeout, rate-limited
  * (429), malformed reply, or a serial the panel does not know at all
@@ -40,10 +44,37 @@ object SerialCheck {
         data object Unknown : Result
     }
 
-    /** Blocking network call — call from a background thread. */
-    fun check(hash: String): Result {
+    /** Human-readable device model, e.g. "Samsung SM-S918B" — sent with
+     *  every check/activation so the panel can show which device a serial
+     *  is used on. */
+    fun deviceModel(): String {
+        val maker = android.os.Build.MANUFACTURER
+            .replaceFirstChar { it.uppercaseChar() }
+        return "$maker ${android.os.Build.MODEL}"
+    }
+
+    /** `&device=` + `&model=` query suffix, empty when nothing to send. */
+    private fun deviceQuery(deviceId: String, model: String): String {
+        val parts = StringBuilder()
+        if (deviceId.isNotEmpty()) {
+            parts.append("&device=")
+            parts.append(java.net.URLEncoder.encode(deviceId, "UTF-8"))
+        }
+        if (model.isNotEmpty()) {
+            parts.append("&model=")
+            parts.append(java.net.URLEncoder.encode(model, "UTF-8"))
+        }
+        return parts.toString()
+    }
+
+    /** Blocking network call — call from a background thread. The device
+     *  id and model ride along when given, so the panel learns which
+     *  device holds the serial (backfills models for devices that
+     *  activated before models were sent). */
+    fun check(hash: String, deviceId: String = "", model: String = ""): Result {
         return try {
-            val conn = (URL(CHECK_URL + hash).openConnection() as HttpURLConnection).apply {
+            val url = CHECK_URL + hash + deviceQuery(deviceId, model)
+            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
                 requestMethod = "GET"
@@ -87,12 +118,12 @@ object SerialCheck {
      * (grace) — the limit only bites when the panel answers.
      * Blocking — call from a background thread.
      */
-    fun activate(code: String, deviceId: String): Activation {
+    fun activate(code: String, deviceId: String, model: String = ""): Activation {
         val hash = QuantumSerial.hashOf(code)
-        if (!QuantumSerial.isValid(code) && check(hash) !is Result.Active) {
+        if (!QuantumSerial.isValid(code) && check(hash, deviceId, model) !is Result.Active) {
             return Activation.Invalid
         }
-        return when (val r = registerActivation(hash, deviceId)) {
+        return when (val r = registerActivation(hash, deviceId, model)) {
             is RegisterResult.LimitReached -> Activation.LimitReached(r.uses, r.maxUses)
             else -> Activation.Valid
         }
@@ -105,10 +136,14 @@ object SerialCheck {
     }
 
     /** Registers this device for the serial; see activate(). */
-    private fun registerActivation(hash: String, deviceId: String): RegisterResult {
+    private fun registerActivation(
+        hash: String,
+        deviceId: String,
+        model: String = "",
+    ): RegisterResult {
         return try {
-            val encoded = java.net.URLEncoder.encode(deviceId, "UTF-8")
-            val conn = (URL("$ACTIVATE_URL$hash&device=$encoded").openConnection()
+            val url = "$ACTIVATE_URL$hash" + deviceQuery(deviceId, model)
+            val conn = (URL(url).openConnection()
                 as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
