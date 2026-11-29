@@ -18,7 +18,11 @@ import org.json.JSONObject
  * (ANDROID_ID) and human-readable model (e.g. "Samsung SM-S918B") travel
  * with every check and activation, so the panel can show the owner WHICH
  * device uses a serial — the model is what makes a shared serial
- * identifiable; the id alone is an opaque string.
+ * identifiable; the id alone is an opaque string. Every call also
+ * carries `&tj=` (the device-local day as a Julian Day Number) so the
+ * panel counts remaining days from the phone's today, not the server's
+ * Tehran day — without it the two disagreed by one for half of every day
+ * on a US/Pacific phone.
  *
  * Grace, by design: no verdict — network down, timeout, rate-limited
  * (429), malformed reply, or a serial the panel does not know at all
@@ -53,6 +57,27 @@ object SerialCheck {
         return "$maker ${android.os.Build.MODEL}"
     }
 
+    /** The device-local day as a Julian Day Number. The panel counts
+     *  remaining days from "today" — but its server day is Tehran, and
+     *  the phone may be half a day behind (e.g. US/Pacific), so the
+     *  panel's number and the phone's number disagreed by one for half
+     *  of every day. Sending the local JDN makes the panel count from
+     *  the phone's today, so the app pill and the panel circle agree.
+     *  Verified: 2026-11-28 (7 Azar 1405) -> 2461373. */
+    fun todayJdn(): Long {
+        val cal = java.util.Calendar.getInstance()
+        val y = cal.get(java.util.Calendar.YEAR)
+        val m = cal.get(java.util.Calendar.MONTH) + 1
+        val d = cal.get(java.util.Calendar.DAY_OF_MONTH)
+        val a = (14 - m) / 12
+        val y2 = y + 4800 - a
+        val m2 = m + 12 * a - 3
+        return d + (153 * m2 + 2) / 5 + 365L * y2 + y2 / 4 - y2 / 100 + y2 / 400 - 32045
+    }
+
+    /** `&tj=<local JDN>` — always sent, see todayJdn(). */
+    private fun todayQuery(): String = "&tj=" + todayJdn()
+
     /** `&device=` + `&model=` query suffix, empty when nothing to send. */
     private fun deviceQuery(deviceId: String, model: String): String {
         val parts = StringBuilder()
@@ -73,7 +98,7 @@ object SerialCheck {
      *  activated before models were sent). */
     fun check(hash: String, deviceId: String = "", model: String = ""): Result {
         return try {
-            val url = CHECK_URL + hash + deviceQuery(deviceId, model)
+            val url = CHECK_URL + hash + deviceQuery(deviceId, model) + todayQuery()
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -142,7 +167,7 @@ object SerialCheck {
         model: String = "",
     ): RegisterResult {
         return try {
-            val url = "$ACTIVATE_URL$hash" + deviceQuery(deviceId, model)
+            val url = "$ACTIVATE_URL$hash" + deviceQuery(deviceId, model) + todayQuery()
             val conn = (URL(url).openConnection()
                 as HttpURLConnection).apply {
                 connectTimeout = TIMEOUT_MS
