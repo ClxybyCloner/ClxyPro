@@ -15,7 +15,7 @@
   <a href="https://github.com/ClxybyCloner/ClxyPro/releases"><img src="https://img.shields.io/github/downloads/ClxybyCloner/ClxyPro/total?label=downloads" alt="Total downloads"></a>
 </p>
 
-<h1 align="center">کلای‌پرو — هایپر و کوانتوم برای اندروید</h1>
+<h1 align="center">سلکسی ‌پرو — هایپر و کوانتوم برای اندروید</h1>
 
 <p align="center" dir="ltr">
   <img src="assets/fa-shimmer.svg" alt="سریع. خصوصی. مال تو." width="100%">
