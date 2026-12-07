@@ -40,6 +40,7 @@ import com.clxypro.vpn.core.AppState
 import com.clxypro.vpn.core.GithubUpdates
 import com.clxypro.vpn.core.Prefs
 import com.clxypro.vpn.core.QuantumSerial
+import com.clxypro.vpn.core.QuantumSub
 import com.clxypro.vpn.core.SerialCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -347,7 +348,17 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (Prefs.serialCheckDay == todayDay()) {
-            startSession(coreId)
+            if (coreId == "aether") {
+                // Quantum relays come from the panel: check on every
+                // Quantum connect, before the tunnel starts, so a new
+                // list is used by this connect. Hyper skips this.
+                lifecycleScope.launch(Dispatchers.IO) {
+                    refreshQuantumRelays()
+                    withContext(Dispatchers.Main) { startSession(coreId) }
+                }
+            } else {
+                startSession(coreId)
+            }
             checkSerialAfterConnect()
             return
         }
@@ -358,6 +369,7 @@ class MainActivity : ComponentActivity() {
                     Prefs.serialCheckDay = todayDay()
                     Prefs.serialDaysLeft = result.daysLeft
                     AppState.update { it.copy(serialDaysLeft = result.daysLeft) }
+                    if (coreId == "aether") refreshQuantumRelays()
                     withContext(Dispatchers.Main) { startSession(coreId) }
                 }
                 is SerialCheck.Result.Locked -> {
@@ -368,6 +380,7 @@ class MainActivity : ComponentActivity() {
                     // count the day as checked, so the next connects today
                     // are instant, and try again tomorrow.
                     Prefs.serialCheckDay = todayDay()
+                    if (coreId == "aether") refreshQuantumRelays()
                     withContext(Dispatchers.Main) { startSession(coreId) }
                 }
             }
@@ -411,6 +424,18 @@ class MainActivity : ComponentActivity() {
                 }
                 SerialCheck.Result.Unknown -> Unit
             }
+        }
+    }
+
+    /** Quantum relays come from the panel: at every Quantum connect,
+     *  ask whether the list changed; a new list is cached and used for
+     *  this connect, anything else keeps the cached list. Runs on IO,
+     *  short timeout, never throws — a dead panel must never block a
+     *  connect. Hyper never calls this. */
+    private fun refreshQuantumRelays() {
+        runCatching {
+            val fresh = QuantumSub.refresh(this, timeoutMs = 3_000)
+            if (fresh != null) AppState.log("quantum: relay list updated, ${fresh.size} relays")
         }
     }
 

@@ -151,6 +151,17 @@ object Prefs {
             prefs().edit().putInt("serial_days_left", value).apply()
         }
 
+    /** Version hash of the Quantum relay list currently cached, as
+     *  returned by the panel (`/api/quantum/sub`). Sent back as
+     *  `?version=` so the panel can answer `changed:false` when nothing
+     *  is new — the app only takes a list when its version differs.
+     *  Empty until the first successful panel fetch. */
+    var quantumSubVersion: String
+        get() = prefs().getString("quantum_sub_version", "") ?: ""
+        set(value) {
+            prefs().edit().putString("quantum_sub_version", value).apply()
+        }
+
     var connectVibration: Boolean
         get() = prefs().getBoolean(KEY_CONNECT_VIBRATION, true)
         set(value) {

@@ -1,57 +1,80 @@
 ﻿package com.clxypro.vpn.core
 
 import android.content.Context
-import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
-import java.net.URLDecoder
+import java.net.URLEncoder
 
 /**
  * Quantum's relay list, ported from the Windows app (ClxyProPc v1.5.25).
  *
- * Source: the Amir subscription — a base64 body of one `masque://` URI per
- * line. 20 lines, 16 unique endpoints (4 duplicates by endpoint). Only the
- * endpoint and the display name are kept: the sub's WARP keys are NEVER used,
- * aether dials with its own identity.toml. This is deliberate and must stay
- * that way.
+ * Source: the hesabchi panel — `GET /api/quantum/sub`. The panel holds
+ * the sub URL (set by the owner in the panel UI), fetches it server-side,
+ * renames the remarks to ClXY, and serves the relay list with a version
+ * hash. The app never fetches a sub directly: changing the sub URL in
+ * the panel swaps the relays with NO app update.
  *
- * Fetch (10 s timeout) -> on success cache the RAW body and return; on any
- * failure try the cache; with no cache return the bundled list, so a first
- * run with no network still has all 16 relays.
+ * Only the endpoint and the display name are used: the sub's WARP keys
+ * are NEVER used, aether dials with its own identity.toml. This is
+ * deliberate and must stay that way.
+ *
+ * Fetch (10 s timeout on the Servers screen, 3 s at connect) sends the
+ * stored version as `?version=`; the panel answers `changed:false` when
+ * nothing is new, and the cached list stands. On success with a new
+ * version, the raw body is cached and the version stored. On any
+ * failure the cached list is used; with no cache the bundled list, so
+ * a first run with no network still has the relays as of the last release.
  */
 object QuantumSub {
-    const val SUB_URL = "https://amir-sub.ashkanfadaeii.workers.dev/sub"
+    const val SUB_URL = "https://hesabchi.ashkanfadaeii.workers.dev/api/quantum/sub"
 
     data class Relay(val endpoint: String, val name: String)
 
-    /** The cached sub body, next to aether's own data. */
+    /** What the panel answers: `changed:false` carries no relay list. */
+    data class PanelResponse(val changed: Boolean, val version: String, val relays: List<Relay>)
+
+    /** The cached panel body, next to aether's own data. */
     fun cacheFile(context: Context): File =
         File(File(context.filesDir, "aether"), "quantum-sub.txt")
 
     /**
-     * The relay list without touching the network: the cached sub when it
-     * parses, else the bundled fallback. Safe to call on the UI thread.
+     * The relay list without touching the network: the cached panel body
+     * when it parses, else the bundled fallback. Safe to call on the UI
+     * thread. Caches written by versions before 1.5.46 hold a raw sub
+     * body and no longer parse — they fall back to BUNDLED and are
+     * replaced by the next successful panel fetch.
      */
     fun relays(context: Context): List<Relay> {
         val cached = runCatching { cacheFile(context).readText() }.getOrNull()
-        val parsed = cached?.let { runCatching { parse(it) }.getOrNull() }.orEmpty()
+        val parsed = cached?.let { runCatching { parsePanel(it) }.getOrNull() }
+            ?.takeIf { it.changed }?.relays.orEmpty()
         return parsed.ifEmpty { BUNDLED }
     }
 
     /**
-     * Blocking network fetch: GET the sub, cache the raw body, return the
-     * parsed relays. Returns null on any failure (caller keeps the cached or
-     * bundled list). Call off the UI thread.
+     * Blocking network fetch from the panel: sends the stored version,
+     * returns the new relay list only when the panel says it changed.
+     * Returns null on any failure, on `changed:false`, and on an empty
+     * list (caller keeps the cached or bundled list). Call off the UI
+     * thread.
      */
-    fun refresh(context: Context): List<Relay>? {
+    fun refresh(context: Context, timeoutMs: Int = 10_000): List<Relay>? {
+        val storedVersion = Prefs.quantumSubVersion
+        val url = SUB_URL + if (storedVersion.isNotEmpty()) {
+            "?version=" + URLEncoder.encode(storedVersion, "UTF-8")
+        } else {
+            ""
+        }
         val raw = runCatching {
-            val connection = URL(SUB_URL).openConnection() as HttpURLConnection
+            val connection = URL(url).openConnection() as HttpURLConnection
             try {
-                connection.connectTimeout = 10_000
-                connection.readTimeout = 10_000
+                connection.connectTimeout = timeoutMs
+                connection.readTimeout = timeoutMs
                 connection.requestMethod = "GET"
                 if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
                 connection.inputStream.bufferedReader().use { it.readText().take(1 shl 20) }
@@ -59,63 +82,64 @@ object QuantumSub {
                 connection.disconnect()
             }
         }.getOrNull() ?: return null
-        val parsed = runCatching { parse(raw) }.getOrNull().orEmpty()
-        if (parsed.isEmpty()) return null
+        val response = runCatching { parsePanel(raw) }.getOrNull() ?: return null
+        if (!response.changed) return null
+        if (response.relays.isEmpty()) return null
+        if (response.version.isBlank()) return null
+        Prefs.quantumSubVersion = response.version
         runCatching {
             val file = cacheFile(context)
             file.parentFile?.mkdirs()
             file.writeText(raw)
         }
-        return parsed
+        return response.relays
     }
 
     /**
-     * Base64-decode (either alphabet, padding repaired), then one relay per
-     * `masque://` line: endpoint between `@` and the first `?`/`#`, name from
-     * the URL-decoded `#fragment` (falls back to the endpoint). Deduped by
-     * endpoint, first name wins, sub order kept.
+     * The panel's answer: `{"ok":true,"changed":bool,"version":"<hex>",
+     * "relays":[{"endpoint":"1.2.3.4:443","name":"ClXY 1"}]}`. Returns
+     * null on `ok:false` or a malformed body. Relay endpoints are
+     * validated (splitEndpoint) and deduped, first name wins, panel
+     * order kept.
      */
-    fun parse(raw: String): List<Relay> {
-        val compact = raw.filterNot { it.isWhitespace() }
-        val padded = compact + "=".repeat((4 - compact.length % 4) % 4)
-        val body = runCatching {
-            Base64.decode(padded, Base64.DEFAULT).toString(Charsets.UTF_8)
-        }.getOrElse {
-            Base64.decode(padded, Base64.URL_SAFE).toString(Charsets.UTF_8)
+    fun parsePanel(raw: String): PanelResponse? {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (!obj.optBoolean("ok", false)) return null
+        val version = obj.optString("version").trim()
+        if (!obj.optBoolean("changed", false)) {
+            return PanelResponse(changed = false, version = version, relays = emptyList())
         }
+        if (version.isBlank()) return null
+        val relays = parseRelays(obj.optJSONArray("relays")) ?: return null
+        return PanelResponse(changed = true, version = version, relays = relays)
+    }
+
+    private fun parseRelays(array: JSONArray?): List<Relay>? {
+        if (array == null) return null
         val seen = linkedMapOf<String, String>()
-        for (line in body.lineSequence()) {
-            val trimmed = line.trim()
-            if (!trimmed.startsWith("masque://")) continue
-            val rest = trimmed.removePrefix("masque://")
-            val at = rest.indexOf('@')
-            if (at < 0) continue
-            val frag = rest.indexOf('#', at)
-            val query = rest.indexOf('?', at)
-            val end = listOf(frag, query).filter { it >= 0 }.minOrNull() ?: rest.length
-            val endpoint = rest.substring(at + 1, end)
-            if (endpoint.isBlank()) continue
-            val name = if (frag >= 0) decodeComponent(rest.substring(frag + 1)) else endpoint
-            seen.putIfAbsent(endpoint, remarkRelayName(name.ifBlank { endpoint }))
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val endpoint = item.optString("endpoint").trim()
+            if (splitEndpoint(endpoint) == null) continue
+            val name = item.optString("name").trim().ifBlank { endpoint }
+            seen.putIfAbsent(endpoint, name)
         }
         return seen.map { (endpoint, name) -> Relay(endpoint, name) }
     }
 
     /**
-     * The sub's remarks carry the sub owner's name ("Amir 1".."Amir 20"); the
-     * app must not show it. Exact "Amir" -> "ClXY", prefix "Amir " -> "ClXY "
-     * (number preserved, including the dedupe gaps); anything else passes
-     * through unchanged.
+     * The sub's remarks carry the sub owner's name ("Godfather 1"..,
+     * before that "Amir 1"..); the app must not show it. Exact owner name
+     * -> "ClXY", prefix "<owner> " -> "ClXY " (number preserved, including
+     * the dedupe gaps); anything else passes through unchanged.
      */
     fun remarkRelayName(name: String): String {
+        if (name == "Godfather") return "ClXY"
+        if (name.startsWith("Godfather ")) return "ClXY " + name.removePrefix("Godfather ")
         if (name == "Amir") return "ClXY"
         if (name.startsWith("Amir ")) return "ClXY " + name.removePrefix("Amir ")
         return name
     }
-
-    /** Percent-decode only; a literal `+` stays a `+` (URLDecoder alone would turn it into a space). */
-    private fun decodeComponent(value: String): String =
-        runCatching { URLDecoder.decode(value.replace("+", "%2B"), "UTF-8") }.getOrDefault(value)
 
     /**
      * Split `host:port`, including bracketed IPv6 `[::1]:port`. Returns null
@@ -150,25 +174,21 @@ object QuantumSub {
     }
 
     /**
-     * The 16 unique endpoints from the live sub (verified 2026-11-21), with
-     * the renamed remarks. The gaps (8, 9, 12, 13) are the deduped duplicates.
+     * The 10 relays from the live Godfather sub (verified 2026-12-07), with
+     * the renamed remarks. The last two entries are the sub's own
+     * branding/countdown lines, kept as-is (same pass-through rule as
+     * before); the numbered ones are renamed to ClXY 1..8.
      */
     val BUNDLED: List<Relay> = listOf(
-        Relay("162.159.199.2:8095", "ClXY 1"),
-        Relay("162.159.198.2:8095", "ClXY 2"),
-        Relay("[2a14:7583:f764:64::a29f:c702]:8095", "ClXY 3"),
-        Relay("[2a14:7583:f764:64::a29f:c602]:8095", "ClXY 4"),
-        Relay("us.v6.free.bestcf.eu.cc:8095", "ClXY 5"),
-        Relay("[2606:4700:104::2]:8095", "ClXY 6"),
-        Relay("[2606:4700:103::2]:8095", "ClXY 7"),
-        Relay("masque1.bestcf.eu.cc:443", "ClXY 10"),
-        Relay("masque2.bestcf.eu.cc:443", "ClXY 11"),
-        Relay("us.v6.free.bestcf.eu.cc:443", "ClXY 14"),
-        Relay("[2602:fc59:b0:64::a29f:c601]:443", "ClXY 15"),
-        Relay("162.159.198.160:443", "ClXY 16"),
-        Relay("162.159.198.245:4443", "ClXY 17"),
-        Relay("162.159.198.41:500", "ClXY 18"),
-        Relay("162.159.198.96:4443", "ClXY 19"),
-        Relay("162.159.198.171:500", "ClXY 20"),
+        Relay("162.159.198.200:443", "ClXY 1"),
+        Relay("162.159.198.237:443", "ClXY 2"),
+        Relay("162.159.198.55:443", "ClXY 3"),
+        Relay("162.159.198.26:443", "ClXY 4"),
+        Relay("162.159.198.113:443", "ClXY 5"),
+        Relay("162.159.198.2:8095", "ClXY 6"),
+        Relay("162.159.199.2:8095", "ClXY 7"),
+        Relay("162.159.198.2:443", "ClXY 8"),
+        Relay("162.159.198.2:8443", "Powered by Cloner"),
+        Relay("162.159.199.2:8443", "⏳ 30 روز مانده"),
     )
 }

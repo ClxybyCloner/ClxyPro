@@ -1,0 +1,81 @@
+package com.clxypro.vpn.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/**
+ * QuantumSub panel parsing: the hesabchi `/api/quantum/sub` answers
+ * (live since 1.5.46). Pure org.json (already a test dependency), so
+ * this runs on the JVM. The network fetch itself is not exercised here.
+ */
+class QuantumSubTest {
+
+    private val panelChanged = """
+        {"ok": true, "changed": true,
+         "version": "500c8baf5da3816d",
+         "relays": [
+           {"endpoint": "162.159.198.200:443", "name": "ClXY 1"},
+           {"endpoint": "162.159.198.237:443", "name": "ClXY 2"},
+           {"endpoint": "162.159.198.2:8443", "name": "Powered by Cloner"},
+           {"endpoint": "no-port", "name": "bad"},
+           {"endpoint": "162.159.198.200:443", "name": "ClXY 1 duplicate"}
+         ]}
+    """.trimIndent()
+
+    @Test
+    fun parsePanel_changed_returnsRelaysDeduped() {
+        val response = QuantumSub.parsePanel(panelChanged)
+        assertEquals(
+            QuantumSub.PanelResponse(
+                changed = true,
+                version = "500c8baf5da3816d",
+                relays = listOf(
+                    QuantumSub.Relay("162.159.198.200:443", "ClXY 1"),
+                    QuantumSub.Relay("162.159.198.237:443", "ClXY 2"),
+                    QuantumSub.Relay("162.159.198.2:8443", "Powered by Cloner"),
+                ),
+            ),
+            response,
+        )
+    }
+
+    @Test
+    fun parsePanel_unchanged_returnsNoRelays() {
+        val response = QuantumSub.parsePanel(
+            """{"ok": true, "changed": false, "version": "500c8baf5da3816d"}""",
+        )
+        assertEquals(
+            QuantumSub.PanelResponse(
+                changed = false,
+                version = "500c8baf5da3816d",
+                relays = emptyList(),
+            ),
+            response,
+        )
+    }
+
+    @Test
+    fun parsePanel_notOkOrGarbage_returnsNull() {
+        assertNull(QuantumSub.parsePanel("""{"ok": false, "reason": "not_configured"}"""))
+        assertNull(QuantumSub.parsePanel("""{"ok": true, "changed": true, "version": "", "relays": []}"""))
+        assertNull(QuantumSub.parsePanel("not json at all"))
+        assertNull(QuantumSub.parsePanel(""))
+    }
+
+    @Test
+    fun remarkRelayName_godfatherAndAmir() {
+        assertEquals("ClXY", QuantumSub.remarkRelayName("Godfather"))
+        assertEquals("ClXY 3", QuantumSub.remarkRelayName("Godfather 3"))
+        assertEquals("ClXY", QuantumSub.remarkRelayName("Amir"))
+        assertEquals("ClXY 5", QuantumSub.remarkRelayName("Amir 5"))
+        assertEquals("Powered by Cloner", QuantumSub.remarkRelayName("Powered by Cloner"))
+    }
+
+    @Test
+    fun splitEndpoint_ipv4AndBracketedIpv6() {
+        assertEquals("162.159.198.200" to 443, QuantumSub.splitEndpoint("162.159.198.200:443"))
+        assertEquals("::1" to 8095, QuantumSub.splitEndpoint("[::1]:8095"))
+        assertEquals(null, QuantumSub.splitEndpoint("no-port"))
+    }
+}
