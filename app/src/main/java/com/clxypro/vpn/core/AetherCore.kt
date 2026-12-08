@@ -107,7 +107,9 @@ class AetherCore : VpnCore {
             if (isPeerReachable(cached, PING_TIMEOUT_MS)) {
                 emit(1002, "fast reconnect", cached)
                 AppState.log("engine $id: cached relay $cached is reachable, initiating fast reconnect")
-                val fastArgs = commonArgs() + listOf("--quick-reconnect", "--peer", cached, "--masque", "--h2")
+                val fastSni = QuantumSub.sniFor(QuantumSub.relays(appContext), cached)
+                AppState.log("engine $id: masque SNI $fastSni for relay $cached")
+                val fastArgs = commonArgs(fastSni) + listOf("--quick-reconnect", "--peer", cached, "--masque", "--h2")
                 val fastError = runStage(executable, fastArgs, FAST_RECONNECT_MS)
                 if (stopping) return null
                 if (fastError == null) {
@@ -308,15 +310,23 @@ class AetherCore : VpnCore {
         }.getOrDefault(false)
     }
 
-    private fun http2Args(): List<String> = commonArgs() + listOf("--masque", "--h2")
+    private fun http2Args(): List<String> =
+        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h2")
 
-    private fun automaticArgs(): List<String> = commonArgs() + listOf("--masque", "--h3")
+    private fun automaticArgs(): List<String> =
+        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h3")
 
-    private fun commonArgs(): List<String> = listOf(
+    /**
+     * The SNI aether presents in the MASQUE handshake (--masque-sni).
+     * The scan stages discover their own peers, so they use the default
+     * SNI; the fast reconnect passes its relay's own SNI (see connect()).
+     */
+    private fun commonArgs(sni: String): List<String> = listOf(
         "--bind", "$LOOPBACK:$socksPortUsed",
         "--config", File(workDir, IDENTITY_FILE).absolutePath,
         "--log-level", "info",
-        "--scan", "balanced"
+        "--scan", "balanced",
+        "--masque-sni", sni,
     )
 
     private fun writeTunnelConfig(): File {

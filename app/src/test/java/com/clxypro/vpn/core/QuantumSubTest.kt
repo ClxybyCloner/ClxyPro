@@ -15,11 +15,11 @@ class QuantumSubTest {
         {"ok": true, "changed": true,
          "version": "500c8baf5da3816d",
          "relays": [
-           {"endpoint": "162.159.198.200:443", "name": "ClXY 1"},
-           {"endpoint": "162.159.198.237:443", "name": "ClXY 2"},
+           {"endpoint": "162.159.198.200:443", "name": "ClXY 1", "sni": "chatgpt.com"},
+           {"endpoint": "162.159.198.237:443", "name": "ClXY 2", "sni": "www.chatgpt.com"},
            {"endpoint": "162.159.198.2:8443", "name": "Powered by Cloner"},
            {"endpoint": "no-port", "name": "bad"},
-           {"endpoint": "162.159.198.200:443", "name": "ClXY 1 duplicate"}
+           {"endpoint": "162.159.198.200:443", "name": "ClXY 1 duplicate", "sni": "other.example.com"}
          ]}
     """.trimIndent()
 
@@ -31,13 +31,35 @@ class QuantumSubTest {
                 changed = true,
                 version = "500c8baf5da3816d",
                 relays = listOf(
-                    QuantumSub.Relay("162.159.198.200:443", "ClXY 1"),
-                    QuantumSub.Relay("162.159.198.237:443", "ClXY 2"),
+                    QuantumSub.Relay("162.159.198.200:443", "ClXY 1", "chatgpt.com"),
+                    QuantumSub.Relay("162.159.198.237:443", "ClXY 2", "www.chatgpt.com"),
                     QuantumSub.Relay("162.159.198.2:8443", "Powered by Cloner"),
                 ),
             ),
             response,
         )
+    }
+
+    @Test
+    fun sniFor_relaySniOrDefault() {
+        val relays = listOf(
+            QuantumSub.Relay("162.159.198.200:443", "ClXY 1", "chatgpt.com"),
+            QuantumSub.Relay("162.159.198.2:8443", "Powered by Cloner"),
+        )
+        assertEquals("chatgpt.com", QuantumSub.sniFor(relays, "162.159.198.200:443"))
+        assertEquals(QuantumSub.DEFAULT_SNI, QuantumSub.sniFor(relays, "162.159.198.2:8443"))
+        assertEquals(QuantumSub.DEFAULT_SNI, QuantumSub.sniFor(relays, "1.2.3.4:443"))
+        assertEquals(QuantumSub.DEFAULT_SNI, QuantumSub.sniFor(emptyList(), "1.2.3.4:443"))
+    }
+
+    @Test
+    fun bundled_relaysAllCarrySni() {
+        assertEquals(10, QuantumSub.BUNDLED.size)
+        for (relay in QuantumSub.BUNDLED) {
+            assertEquals(false, relay.sni.isBlank())
+        }
+        assertEquals("chatgpt.com", QuantumSub.sniFor(QuantumSub.BUNDLED, "162.159.198.200:443"))
+        assertEquals("chess.com", QuantumSub.sniFor(QuantumSub.BUNDLED, "162.159.199.2:8095"))
     }
 
     @Test

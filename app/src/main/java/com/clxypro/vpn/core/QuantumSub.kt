@@ -19,9 +19,17 @@ import java.net.URLEncoder
  * hash. The app never fetches a sub directly: changing the sub URL in
  * the panel swaps the relays with NO app update.
  *
- * Only the endpoint and the display name are used: the sub's WARP keys
- * are NEVER used, aether dials with its own identity.toml. This is
- * deliberate and must stay that way.
+ * Only the endpoint, the display name, and the TLS SNI are used: the
+ * sub's WARP keys are NEVER used, aether dials with its own
+ * identity.toml. This is deliberate and must stay that way.
+ *
+ * The SNI matters: the sub's configs were rotated on 2026-12-07 to
+ * per-relay SNIs (chatgpt.com, www.chatgpt.com, chat.openai.com, ...).
+ * The same edge dialled with aether's default SNI validates the tunnel
+ * but carries no traffic; dialled with the config's SNI (chatgpt.com
+ * for 162.159.198.200:443) it connects. The app passes the relay's SNI
+ * to aether as `--masque-sni`; a relay with no SNI falls back to
+ * DEFAULT_SNI.
  *
  * Fetch (10 s timeout on the Servers screen, 3 s at connect) sends the
  * stored version as `?version=`; the panel answers `changed:false` when
@@ -33,7 +41,10 @@ import java.net.URLEncoder
 object QuantumSub {
     const val SUB_URL = "https://hesabchi.ashkanfadaeii.workers.dev/api/quantum/sub"
 
-    data class Relay(val endpoint: String, val name: String)
+    /** Fallback SNI: ClXY 1's SNI and the SNI of the working "Daei 1" config. */
+    const val DEFAULT_SNI = "chatgpt.com"
+
+    data class Relay(val endpoint: String, val name: String, val sni: String = "")
 
     /** What the panel answers: `changed:false` carries no relay list. */
     data class PanelResponse(val changed: Boolean, val version: String, val relays: List<Relay>)
@@ -97,9 +108,10 @@ object QuantumSub {
 
     /**
      * The panel's answer: `{"ok":true,"changed":bool,"version":"<hex>",
-     * "relays":[{"endpoint":"1.2.3.4:443","name":"ClXY 1"}]}`. Returns
+     * "relays":[{"endpoint":"1.2.3.4:443","name":"ClXY 1","sni":"chatgpt.com"}]}`.
+     * `sni` is optional; a relay without one uses [DEFAULT_SNI]. Returns
      * null on `ok:false` or a malformed body. Relay endpoints are
-     * validated (splitEndpoint) and deduped, first name wins, panel
+     * validated (splitEndpoint) and deduped, first name and first SNI win, panel
      * order kept.
      */
     fun parsePanel(raw: String): PanelResponse? {
@@ -116,15 +128,26 @@ object QuantumSub {
 
     private fun parseRelays(array: JSONArray?): List<Relay>? {
         if (array == null) return null
-        val seen = linkedMapOf<String, String>()
+        val seen = linkedMapOf<String, Relay>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             val endpoint = item.optString("endpoint").trim()
             if (splitEndpoint(endpoint) == null) continue
             val name = item.optString("name").trim().ifBlank { endpoint }
-            seen.putIfAbsent(endpoint, name)
+            val sni = item.optString("sni").trim()
+            seen.putIfAbsent(endpoint, Relay(endpoint, name, sni))
         }
-        return seen.map { (endpoint, name) -> Relay(endpoint, name) }
+        return seen.values.toList()
+    }
+
+    /**
+     * The SNI to present for `endpoint`: the relay's own SNI when the
+     * list carries one, else [DEFAULT_SNI]. Pure (no Context) so it is
+     * unit-testable; callers pass [relays].
+     */
+    fun sniFor(relays: List<Relay>, endpoint: String): String {
+        val sni = relays.firstOrNull { it.endpoint == endpoint }?.sni.orEmpty().trim()
+        return sni.ifBlank { DEFAULT_SNI }
     }
 
     /**
@@ -174,21 +197,23 @@ object QuantumSub {
     }
 
     /**
-     * The 10 relays from the live Godfather sub (verified 2026-12-07), with
-     * the renamed remarks. The last two entries are the sub's own
-     * branding/countdown lines, kept as-is (same pass-through rule as
-     * before); the numbered ones are renamed to ClXY 1..8.
+     * The 10 relays from the live Godfather sub (verified 2026-12-08),
+     * with the renamed remarks and each relay's SNI from the sub's
+     * streamSettings.tlsSettings.serverName. The last two entries are
+     * the sub's own branding/countdown lines, kept as-is (same
+     * pass-through rule as before); the numbered ones are renamed to
+     * ClXY 1..8.
      */
     val BUNDLED: List<Relay> = listOf(
-        Relay("162.159.198.200:443", "ClXY 1"),
-        Relay("162.159.198.237:443", "ClXY 2"),
-        Relay("162.159.198.55:443", "ClXY 3"),
-        Relay("162.159.198.26:443", "ClXY 4"),
-        Relay("162.159.198.113:443", "ClXY 5"),
-        Relay("162.159.198.2:8095", "ClXY 6"),
-        Relay("162.159.199.2:8095", "ClXY 7"),
-        Relay("162.159.198.2:443", "ClXY 8"),
-        Relay("162.159.198.2:8443", "Powered by Cloner"),
-        Relay("162.159.199.2:8443", "⏳ 30 روز مانده"),
+        Relay("162.159.198.200:443", "ClXY 1", "chatgpt.com"),
+        Relay("162.159.198.237:443", "ClXY 2", "www.chatgpt.com"),
+        Relay("162.159.198.55:443", "ClXY 3", "chat.openai.com"),
+        Relay("162.159.198.26:443", "ClXY 4", "ws.chatgpt.com"),
+        Relay("162.159.198.113:443", "ClXY 5", "android.chat.openai.com"),
+        Relay("162.159.198.2:8095", "ClXY 6", "tcr9i.chat.openai.com"),
+        Relay("162.159.199.2:8095", "ClXY 7", "chess.com"),
+        Relay("162.159.198.2:443", "ClXY 8", "openai.com"),
+        Relay("162.159.198.2:8443", "Powered by Cloner", "chatgpt.com"),
+        Relay("162.159.199.2:8443", "⏳ 30 روز مانده", "www.chatgpt.com"),
     )
 }
