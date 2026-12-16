@@ -18,6 +18,7 @@
 
     <string name="error_engine_missing">В этой сборке нет движка туннеля.</string>
     <string name="error_sign_in">Сначала войдите в аккаунт CLXY Hyper.</string>
+    <string name="error_session_expired">Сеанс CLXY Hyper истёк — войдите снова.</string>
     <string name="error_no_exits">Сейчас нет доступных бесплатных выходов.</string>
     <string name="error_no_traffic">Выход принял соединение, но не пропустил трафик.</string>
     <string name="error_no_proxy">Прокси не поднялся за %1$d с.</string>

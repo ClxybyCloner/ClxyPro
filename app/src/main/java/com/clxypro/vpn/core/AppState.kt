@@ -222,6 +222,23 @@ object FailureText {
     fun isStallTimeout(detail: String): Boolean =
         isSessionTimeout(detail) || isOAuthTimeout(detail)
 
+    /**
+     * True for a real token rejection: the account server answered 401
+     * errno 110 ("Invalid authentication token") — the cached session
+     * token is dead (expired or invalidated server-side) and no retry
+     * with it can succeed. Timeout words veto it: the engine also says
+     * "rejected" for stalls, and a stall is not a rejection (see above).
+     * Seen 2026-12-16: every saved token rejected at once; the ladder
+     * looped on the dead token instead of asking for a fresh sign-in.
+     */
+    fun isTokenRejected(detail: String): Boolean {
+        if (detail.contains("deadline exceeded", ignoreCase = true)) return false
+        if (detail.contains("timeout exceeded", ignoreCase = true)) return false
+        return detail.contains("session token rejected", ignoreCase = true) ||
+            detail.contains("Invalid authentication token", ignoreCase = true) ||
+            detail.contains("errno 110", ignoreCase = true)
+    }
+
     fun translate(detail: String): String = when {
         isSessionTimeout(detail) -> SESSION_TIMEOUT
         isOAuthTimeout(detail) -> OAUTH_TIMEOUT

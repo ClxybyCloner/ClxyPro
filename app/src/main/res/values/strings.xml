@@ -20,6 +20,7 @@
 
     <string name="error_engine_missing">The tunnel engine is missing from this build.</string>
     <string name="error_sign_in">Sign in to your CLXY Cloud Account first.</string>
+    <string name="error_session_expired">Your CLXY Cloud session expired — sign in again.</string>
     <string name="error_no_exits">No free exits are reachable right now.</string>
     <string name="error_no_traffic">The exit accepted the connection but carried no traffic.</string>
     <string name="error_no_proxy">No proxy after %1$d seconds.</string>

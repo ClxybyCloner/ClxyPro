@@ -18,6 +18,7 @@
 
     <string name="error_engine_missing">Esta versión no incluye el motor del túnel.</string>
     <string name="error_sign_in">Primero inicia sesión en tu cuenta de CLXY Hyper.</string>
+    <string name="error_session_expired">Tu sesión de CLXY Hyper expiró — inicia sesión de nuevo.</string>
     <string name="error_no_exits">Ahora mismo no hay salidas gratuitas disponibles.</string>
     <string name="error_no_traffic">La salida aceptó la conexión pero no transportó tráfico.</string>
     <string name="error_no_proxy">Sin proxy tras %1$d segundos.</string>

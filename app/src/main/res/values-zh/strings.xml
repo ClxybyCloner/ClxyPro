@@ -18,6 +18,7 @@
 
     <string name="error_engine_missing">此版本中缺少隧道引擎。</string>
     <string name="error_sign_in">请先登录你的 CLXY Hyper 账户。</string>
+    <string name="error_session_expired">你的 CLXY Hyper 会话已过期——请重新登录。</string>
     <string name="error_no_exits">当前没有可达的免费出口。</string>
     <string name="error_no_traffic">出口接受了连接，但没有传输任何流量。</string>
     <string name="error_no_proxy">%1$d 秒后仍没有代理。</string>

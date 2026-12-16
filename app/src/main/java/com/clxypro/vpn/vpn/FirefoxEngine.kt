@@ -34,6 +34,15 @@ class FirefoxEngine(private val context: Context) {
     private var lastLine = ""
 
     /**
+     * The account server rejected the session token (401 errno 110) on
+     * this run: the token is dead and no exit can change that. Set by the
+     * pump as the rejection line arrives; connect() then rotates to the
+     * next saved account, or clears the session and asks for a sign-in.
+     */
+    @Volatile
+    private var tokenRejected = false
+
+    /**
      * Elapsed time when the engine started its /session/status check, 0 while
      * it is not waiting on one. The check either answers in ~2 s or stalls
      * for the engine's whole 30 s timeout, so the poll loop cuts a stalled
@@ -98,23 +107,48 @@ class FirefoxEngine(private val context: Context) {
         }
 
         var lastError: String? = null
-        for (candidate in ranked) {
-            if (stopping) return null
-            onStage("dialing ${candidate.server.label}")
-            val error = runCandidate(candidate)
-            if (stopping) return null
-            if (error == null) {
-                selected = candidate
-                Store.setLastServer(context, candidate.server.address)
-                val latencyNote = if (candidate.latencyMs > 0) " (${candidate.latencyMs} ms)" else ""
-                Logs.add("vpn", "using ${candidate.server.label}$latencyNote")
-                return null
+        // A rejected token (401) is account-wide, not exit-wide: try each
+        // saved account at most once, then give up on the session itself.
+        val triedAccounts = mutableSetOf<String>()
+        Store.activeAccount(context)?.email?.lowercase()?.let { triedAccounts.add(it) }
+        while (true) {
+            var rejected = false
+            for (candidate in ranked) {
+                if (stopping) return null
+                onStage("dialing ${candidate.server.label}")
+                val error = runCandidate(candidate)
+                if (stopping) return null
+                if (error == null) {
+                    selected = candidate
+                    Store.setLastServer(context, candidate.server.address)
+                    val latencyNote = if (candidate.latencyMs > 0) " (${candidate.latencyMs} ms)" else ""
+                    Logs.add("vpn", "using ${candidate.server.label}$latencyNote")
+                    return null
+                }
+                if (tokenRejected) {
+                    rejected = true
+                    break
+                }
+                lastError = error
+                Log.w(TAG, "${candidate.server.address} failed: $error")
+                Logs.add("vpn", "${candidate.server.address} failed: $error")
             }
-            lastError = error
-            Log.w(TAG, "${candidate.server.address} failed: $error")
-            Logs.add("vpn", "${candidate.server.address} failed: $error")
+            if (!rejected) return lastError ?: context.getString(R.string.error_no_exits)
+            // The account server rejected the session token (401): no exit
+            // can fix a dead token. Rotate to the next saved account when
+            // there is one; otherwise clear the session so the UI asks for
+            // a fresh sign-in instead of retrying a dead token.
+            val next = Store.accounts(context)
+                .firstOrNull { it.email.lowercase() !in triedAccounts }
+            if (next == null) {
+                Store.clearSession(context)
+                Logs.add("vpn", "session token rejected by the account server (401) — session cleared, sign in again")
+                return context.getString(R.string.error_session_expired)
+            }
+            triedAccounts.add(next.email.lowercase())
+            Store.activateAccount(context, next.email)
+            Logs.add("vpn", "session token rejected (401) — rotating to account ${next.email}")
         }
-        return lastError ?: context.getString(R.string.error_no_exits)
     }
 
     /** Starts the engine for one exit and proves traffic through it. */
@@ -122,6 +156,7 @@ class FirefoxEngine(private val context: Context) {
         destroyChild()
         listening = false
         lastLine = ""
+        tokenRejected = false
         sessionCheckAt = 0L
         oauthCheckAt = 0L
 
@@ -213,6 +248,7 @@ class FirefoxEngine(private val context: Context) {
                     if (lastLine.contains("Using cached session token")) {
                         sessionCheckAt = SystemClock.elapsedRealtime()
                     }
+                    if (FailureText.isTokenRejected(lastLine)) tokenRejected = true
                     if (lastLine.contains("session OK")) {
                         sessionCheckAt = 0L
                         oauthCheckAt = SystemClock.elapsedRealtime()

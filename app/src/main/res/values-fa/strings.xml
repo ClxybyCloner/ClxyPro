@@ -18,6 +18,7 @@
 
     <string name="error_engine_missing">هستهٔ تونل در این نسخه وجود ندارد.</string>
     <string name="error_sign_in">اول با حساب ابری کلکسی وارد شوید.</string>
+    <string name="error_session_expired">نشست حساب ابری کلکسی منقضی شده — دوباره وارد شوید.</string>
     <string name="error_no_exits">هیچ خروجی رایگانی در دسترس نیست.</string>
     <string name="error_no_traffic">خروجی اتصال را پذیرفت ولی ترافیکی رد نکرد.</string>
     <string name="error_no_proxy">پس از %1$d ثانیه پروکسی بالا نیامد.</string>
