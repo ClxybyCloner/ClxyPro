@@ -30,10 +30,10 @@ newest build.
 
 ## ⬇️ Download
 
-**Latest: 1.5.47**, released December 8, 2026
+**Latest: 1.5.48**, released December 16, 2026
 
-- 📦 [Download the ARM64 APK](https://github.com/ClxybyCloner/ClxyPro/releases/download/v1.5.47/ClxyPro-1.5.47-arm64-v8a.apk)
-- [View the SHA-256 checksum](https://github.com/ClxybyCloner/ClxyPro/releases/download/v1.5.47/SHA256SUMS.txt)
+- 📦 [Download the ARM64 APK](https://github.com/ClxybyCloner/ClxyPro/releases/download/v1.5.48/ClxyPro-1.5.48-arm64-v8a.apk)
+- [View the SHA-256 checksum](https://github.com/ClxybyCloner/ClxyPro/releases/download/v1.5.48/SHA256SUMS.txt)
 - 🗂️ [Browse all releases](https://github.com/ClxybyCloner/ClxyPro/releases)
 
 The source code lives in this repository.
@@ -110,13 +110,13 @@ A subscription is required to use CLXY.
 On a computer, calculate the APK's SHA-256:
 
 ```bash
-sha256sum ClxyPro-1.5.47-arm64-v8a.apk
+sha256sum ClxyPro-1.5.48-arm64-v8a.apk
 ```
 
 Compare the output with this expected hash:
 
 ```text
-454cbe65f7e53a675928901f1cae8e15faaa1d1ee1793f885b9c8c9fc96e0acd  ClxyPro-1.5.47-arm64-v8a.apk
+d341ca305ad5443ae06af896169b5c48131346a6ba37df9e759c40a921b3180e  ClxyPro-1.5.48-arm64-v8a.apk
 ```
 
 If they match, the file is exactly what we published.
@@ -136,7 +136,7 @@ confirm the install yourself. The app never installs anything behind your back.
 | | |
 |---|---|
 | Package | `com.clxypro.vpn` |
-| Version / version code | `1.5.47` / `69` |
+| Version / version code | `1.5.48` / `70` |
 | Architecture | `arm64-v8a` |
 | Minimum Android | 8.0 (API 26) |
 | Size | 13.5 MB |
