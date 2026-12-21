@@ -131,13 +131,22 @@ object QuantumSub {
         val seen = linkedMapOf<String, Relay>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val endpoint = item.optString("endpoint").trim()
-            if (splitEndpoint(endpoint) == null) continue
+            val endpoint = normalizeEndpoint(item.optString("endpoint").trim()) ?: continue
             val name = item.optString("name").trim().ifBlank { endpoint }
             val sni = item.optString("sni").trim()
             seen.putIfAbsent(endpoint, Relay(endpoint, name, sni))
         }
         return seen.values.toList()
+    }
+
+    /**
+     * Canonical `host:port`: an IPv6 host is bracketed (`[2606:...]:443`),
+     * so every stored/pinned/cached endpoint has one form whatever the
+     * panel served. Returns null when the endpoint does not parse.
+     */
+    fun normalizeEndpoint(endpoint: String): String? {
+        val (host, port) = splitEndpoint(endpoint) ?: return null
+        return if (host.contains(':')) "[$host]:$port" else "$host:$port"
     }
 
     /**
@@ -197,10 +206,11 @@ object QuantumSub {
     }
 
     /**
-     * The 10 relays from the live Godfather sub (verified 2026-12-08),
-     * with the renamed remarks and each relay's SNI from the sub's
-     * streamSettings.tlsSettings.serverName. The last two entries are
-     * the sub's own branding/countdown lines, kept as-is (same
+     * The relays from the live Godfather sub (verified 2026-12-08) plus
+     * the three field-verified MCI edges (2026-12-21: H3 answers on
+     * 162.159.199.1; H2 with SNI www.chess.com and H3 both answer on the
+     * IPv6 edges 2606:4700:103::1/::2). The last two Godfather entries
+     * are the sub's own branding/countdown lines, kept as-is (same
      * pass-through rule as before); the numbered ones are renamed to
      * ClXY 1..8.
      */
@@ -215,5 +225,8 @@ object QuantumSub {
         Relay("162.159.198.2:443", "ClXY 8", "openai.com"),
         Relay("162.159.198.2:8443", "Powered by Cloner", "chatgpt.com"),
         Relay("162.159.199.2:8443", "⏳ 30 روز مانده", "www.chatgpt.com"),
+        Relay("162.159.199.1:443", "ClXY 9", "www.chess.com"),
+        Relay("[2606:4700:103::1]:443", "ClXY 10", "www.chess.com"),
+        Relay("[2606:4700:103::2]:443", "ClXY 11", "www.chess.com"),
     )
 }

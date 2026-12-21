@@ -299,6 +299,7 @@ class TunnelVpnService : VpnService() {
             }
             if (!reach.ok) {
                 AppState.log("tunnel is up but carries nothing: ${reach.detail}")
+                selected.onReachabilityFailed()
                 closeTunnel()
                 fail(StatusText.NO_TRAFFIC, reach.detail, gen)
                 return@execute

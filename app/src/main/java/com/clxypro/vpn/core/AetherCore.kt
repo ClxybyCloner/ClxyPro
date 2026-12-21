@@ -63,6 +63,17 @@ class AetherCore : VpnCore {
     @Volatile
     private var discoveredPeer: String? = null
 
+    /**
+     * Set when the service's reachability check found the last tunnel up
+     * but carrying nothing. The fast reconnect would re-dial the same
+     * peer, validate the same way, and fail the same check — a loop that
+     * never reaches the scan stages (2026-12-21: pinned 162.159.198.55,
+     * tunnel validated, youtube/facebook silent, retry re-pinned the
+     * same relay). The next attempt consumes the flag and scans instead.
+     */
+    @Volatile
+    private var skipFastReconnect = false
+
     private lateinit var prefs: SharedPreferences
 
     override fun init(context: Context) {
@@ -101,8 +112,12 @@ class AetherCore : VpnCore {
         }
 
         // 1. FAST RECONNECT: Check if we have a previously cached working peer
+        val skipFast = skipFastReconnect
+        skipFastReconnect = false
         val cached = prefs.getString(KEY_CACHED_PEER, null)
-        if (!cached.isNullOrBlank()) {
+        if (skipFast) {
+            AppState.log("engine $id: last tunnel carried nothing; skipping fast reconnect, scanning")
+        } else if (!cached.isNullOrBlank()) {
             emit(1002, "testing cached relay", cached)
             if (isPeerReachable(cached, PING_TIMEOUT_MS)) {
                 emit(1002, "fast reconnect", cached)
@@ -142,8 +157,13 @@ class AetherCore : VpnCore {
         return Texts.endpointNotFound
     }
 
+    override fun onReachabilityFailed() {
+        skipFastReconnect = true
+    }
+
     override fun disconnect() {
         stopping = true
+        skipFastReconnect = false
         stopVpn()
         psiphonExit.stop()
         destroyProcess()
@@ -300,9 +320,7 @@ class AetherCore : VpnCore {
 
     private fun isPeerReachable(peer: String, timeoutMs: Int): Boolean {
         return runCatching {
-            val parts = peer.split(':')
-            val host = parts[0]
-            val port = parts.getOrNull(1)?.toIntOrNull() ?: 443
+            val (host, port) = QuantumSub.splitEndpoint(peer) ?: return false
             Socket().use { sock ->
                 sock.connect(InetSocketAddress(host, port), timeoutMs)
                 true
@@ -311,15 +329,18 @@ class AetherCore : VpnCore {
     }
 
     private fun http2Args(): List<String> =
-        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h2")
+        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h2", "--dual")
 
     private fun automaticArgs(): List<String> =
-        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h3")
+        commonArgs(QuantumSub.DEFAULT_SNI) + listOf("--masque", "--h3", "--dual")
 
     /**
      * The SNI aether presents in the MASQUE handshake (--masque-sni).
      * The scan stages discover their own peers, so they use the default
      * SNI; the fast reconnect passes its relay's own SNI (see connect()).
+     * Scans run dual-stack (--dual): on MCI the working MASQUE paths are
+     * the IPv6 edges (H2 with SNI www.chess.com, H3 with the QUIC opener),
+     * which an IPv4-only scan never reaches (field report 2026-12-21).
      */
     private fun commonArgs(sni: String): List<String> = listOf(
         "--bind", "$LOOPBACK:$socksPortUsed",

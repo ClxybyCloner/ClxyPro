@@ -54,12 +54,36 @@ class QuantumSubTest {
 
     @Test
     fun bundled_relaysAllCarrySni() {
-        assertEquals(10, QuantumSub.BUNDLED.size)
+        assertEquals(13, QuantumSub.BUNDLED.size)
         for (relay in QuantumSub.BUNDLED) {
             assertEquals(false, relay.sni.isBlank())
         }
         assertEquals("chatgpt.com", QuantumSub.sniFor(QuantumSub.BUNDLED, "162.159.198.200:443"))
         assertEquals("chess.com", QuantumSub.sniFor(QuantumSub.BUNDLED, "162.159.199.2:8095"))
+        assertEquals("www.chess.com", QuantumSub.sniFor(QuantumSub.BUNDLED, "[2606:4700:103::1]:443"))
+    }
+
+    @Test
+    fun normalizeEndpoint_bracketsIpv6() {
+        assertEquals("162.159.198.200:443", QuantumSub.normalizeEndpoint("162.159.198.200:443"))
+        assertEquals("[2606:4700:103::1]:443", QuantumSub.normalizeEndpoint("[2606:4700:103::1]:443"))
+        assertEquals("[2606:4700:103::1]:443", QuantumSub.normalizeEndpoint("2606:4700:103::1:443"))
+        assertEquals(null, QuantumSub.normalizeEndpoint("no-port"))
+        assertEquals(null, QuantumSub.normalizeEndpoint(""))
+    }
+
+    @Test
+    fun parsePanel_ipv6RelaysNormalized() {
+        val response = QuantumSub.parsePanel(
+            """{"ok": true, "changed": true, "version": "14", "relays": [
+                 {"endpoint": "2606:4700:103::1:443", "name": "ClXY 10", "sni": "www.chess.com"},
+                 {"endpoint": "[2606:4700:103::1]:443", "name": "ClXY 10 duplicate", "sni": "other.example.com"}
+               ]}""",
+        )
+        assertEquals(
+            listOf(QuantumSub.Relay("[2606:4700:103::1]:443", "ClXY 10", "www.chess.com")),
+            response?.relays,
+        )
     }
 
     @Test

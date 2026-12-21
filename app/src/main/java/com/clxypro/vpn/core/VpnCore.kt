@@ -62,6 +62,14 @@ interface VpnCore {
     /** Underlying default network changed (Wi-Fi <-> mobile, reconnect). */
     fun onNetworkTransition() = Unit
 
+    /**
+     * The tunnel came up but the service's reachability check found it
+     * carries nothing (no answer from the probe sites). Called before the
+     * retry, so a core whose next attempt would re-dial the same dead path
+     * can choose a different one instead.
+     */
+    fun onReachabilityFailed() = Unit
+
     fun isRunning(): Boolean
     fun isVpnRunning(): Boolean
 
