@@ -49,6 +49,8 @@ object GithubUpdates {
         val downloadUrl: String = "",
         /** Asset size in bytes, 0 when unknown. */
         val size: Long = 0L,
+        /** Expected SHA-256 of the asset (lowercase hex), blank when the API gave none. */
+        val sha256: String = "",
     ) {
         val page: String get() = "$RELEASES_PAGE/tag/$tag"
     }
@@ -135,8 +137,19 @@ object GithubUpdates {
         _downloadState.value = DownloadState.Downloading(-1, release.version)
         scope.launch {
             try {
-                val apk = download(appContext, release) { pct ->
+                val report = { pct: Int ->
                     _downloadState.value = DownloadState.Downloading(pct, release.version)
+                }
+                val apk = try {
+                    download(appContext, release, report)
+                } catch (t: IOException) {
+                    // A download over a flaky tunnel fails transiently far
+                    // more often than permanently; one fresh attempt fixes
+                    // most of them. An HTTP answer from GitHub is final.
+                    if (t.message?.startsWith("GitHub download HTTP") == true) throw t
+                    AppState.log("update download failed (${t.message}); retrying once")
+                    _downloadState.value = DownloadState.Downloading(-1, release.version)
+                    download(appContext, release, report)
                 }
                 _downloadState.value = DownloadState.Done(apk, release.version)
             } catch (t: CancellationException) {
@@ -226,9 +239,10 @@ object GithubUpdates {
     /**
      * Downloads the release's APK for this device straight from GitHub, with
      * progress (0..100, or -1 while the size is unknown). The file lands in
-     * cacheDir/updates/ and is verified against the asset size and by asking
-     * the package manager to parse it, so a truncated download never reaches
-     * the installer. Throws IOException on any failure; a failed download
+     * cacheDir/updates/ and is verified against the asset size, its
+     * SHA-256 (when the API gave a digest), and by asking the package
+     * manager to parse it, so a damaged download never reaches the
+     * installer. Throws IOException on any failure; a failed download
      * leaves no partial file behind.
      */
     suspend fun download(
@@ -275,6 +289,17 @@ object GithubUpdates {
             }
             if (total > 0 && readSoFar != total) {
                 throw IOException("Download incomplete ($readSoFar of $total bytes)")
+            }
+            // A download that rode a dying tunnel can keep its byte count
+            // and still be damaged in ways the package manager's shallow
+            // archive parse misses — the installer then dies with a bare
+            // "problem parsing the package" (2026-12-21). The asset's
+            // SHA-256 catches every damaged byte before the installer.
+            if (release.sha256.isNotBlank()) {
+                val actual = sha256Hex(file)
+                if (!actual.equals(release.sha256, ignoreCase = true)) {
+                    throw IOException("Download corrupted (SHA-256 mismatch)")
+                }
             }
             val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageArchiveInfo(
@@ -349,6 +374,7 @@ object GithubUpdates {
                     abi,
                     asset.optString("browser_download_url", ""),
                     asset.getLong("size"),
+                    sha256OfDigest(asset.optString("digest", "")),
                 )
             }
         }
@@ -365,5 +391,27 @@ object GithubUpdates {
         }
         return parts(left).zip(parts(right)).firstOrNull { it.first != it.second }
             ?.let { it.first.compareTo(it.second) } ?: 0
+    }
+
+    /** The lowercase hex SHA-256 from a GitHub asset `digest` ("sha256:<hex>"), else blank. */
+    internal fun sha256OfDigest(digest: String): String {
+        val hex = digest.trim().lowercase()
+        if (!hex.startsWith("sha256:")) return ""
+        val value = hex.removePrefix("sha256:")
+        return value.takeIf { it.length == 64 && it.all { c -> c in '0'..'9' || c in 'a'..'f' } } ?: ""
+    }
+
+    /** Streaming SHA-256 of [file] as lowercase hex. */
+    internal fun sha256Hex(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 }

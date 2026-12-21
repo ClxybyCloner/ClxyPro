@@ -192,6 +192,40 @@ class GithubUpdatesTest {
     }
 
     @Test
+    fun candidatesParseTheAssetSha256Digest() {
+        val hex = "26220a9735667576c9a414f8d5180e85b5ffa3ca6b5e0715ec36a273943d4990"
+        val withDigest = candidates(
+            release(assets = listOf(asset().put("digest", "sha256:$hex")))
+        )
+        assertEquals(hex, withDigest.single().sha256)
+        // No digest (older API answers) stays blank — the size + parse
+        // checks still guard the download.
+        assertEquals("", candidates(release()).single().sha256)
+        assertEquals(
+            "",
+            candidates(release(assets = listOf(asset().put("digest", "md5:abc")))).single().sha256,
+        )
+        assertEquals(
+            "",
+            candidates(release(assets = listOf(asset().put("digest", "sha256:not-hex")))).single().sha256,
+        )
+    }
+
+    @Test
+    fun sha256HexMatchesTheKnownVector() {
+        val file = java.io.File.createTempFile("clxy-sha", ".bin")
+        try {
+            file.writeBytes("abc".toByteArray())
+            assertEquals(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                GithubUpdates.sha256Hex(file),
+            )
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun emptyReleaseAndAssetListsHaveNoCandidates() {
         assertTrue(candidates().isEmpty())
         assertTrue(candidates(release(assets = emptyList())).isEmpty())
