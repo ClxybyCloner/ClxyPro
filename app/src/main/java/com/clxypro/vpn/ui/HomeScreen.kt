@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.clxypro.vpn.Texts
 import com.clxypro.vpn.core.AppState
+import com.clxypro.vpn.core.Features
 import com.clxypro.vpn.core.Prefs
 import com.clxypro.vpn.core.PsiphonExit
 import com.clxypro.vpn.core.QuantumSub
@@ -348,7 +349,10 @@ fun HomeScreen(
             }
             if (showUpdate) AppUpdateDialog(update = state.update, onDismiss = { showUpdate = false })
 
-            // Dual Core Switcher (1-tap toggle between Hyper and Aether/Quantum)
+            // Dual Core Switcher (1-tap toggle between Hyper and Aether/Quantum).
+            // Hidden while Quantum is off (Features.QUANTUM_ENABLED): the app
+            // is Hyper-only and the switcher would offer a dead engine.
+            if (Features.QUANTUM_ENABLED) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -431,6 +435,7 @@ fun HomeScreen(
             }
 
             Spacer(modifier = Modifier.height(sectionGap))
+            }
 
             // Shield + Status Text
             Row(

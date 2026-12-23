@@ -97,6 +97,7 @@ import com.clxypro.vpn.R
 import com.clxypro.vpn.Texts
 import com.clxypro.vpn.core.AppState
 import com.clxypro.vpn.core.CoreRegistry
+import com.clxypro.vpn.core.Features
 import com.clxypro.vpn.core.GithubUpdates
 import com.clxypro.vpn.core.Prefs
 import com.clxypro.vpn.ui.theme.ClxyColors
@@ -568,8 +569,9 @@ fun ConnectionSettingsDialog(
                         fontSize = 11.5.sp,
                     )
 
-                    // Protocol list
+                    // Protocol list (Quantum hidden while Features.QUANTUM_ENABLED is off)
                     val cores = CoreRegistry.all()
+                        .filter { Features.QUANTUM_ENABLED || it.id != "aether" }
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp),

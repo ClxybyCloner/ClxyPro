@@ -6,6 +6,7 @@ import com.clxypro.vpn.core.AppState
 import com.clxypro.vpn.core.CaBundle
 import com.clxypro.vpn.core.CoreRegistry
 import com.clxypro.vpn.core.CrashGuard
+import com.clxypro.vpn.core.Features
 import com.clxypro.vpn.core.FirefoxCore
 import com.clxypro.vpn.core.GithubUpdates
 import com.clxypro.vpn.core.LogRetention
@@ -45,7 +46,10 @@ class App : Application() {
     }
 
     private fun restoreSettings() {
-        val core = CoreRegistry.get(Prefs.coreId.ifBlank { null })
+        // While Quantum is hidden (Features.QUANTUM_ENABLED), a stored
+        // "aether" selection falls back to Hyper; the write-back below
+        // persists that, so no screen can resurrect the hidden engine.
+        val core = CoreRegistry.get(Features.selectableCoreId(Prefs.coreId).ifBlank { null })
         if (Prefs.coreId != core.id) {
             Prefs.coreId = core.id
         }
